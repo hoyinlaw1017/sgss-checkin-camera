@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>「升中資訊日2026」現場 QR Code 進場登記</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Microsoft JhengHei', 'PingFang TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 16px;
+    }
+    .container {
+      max-width: 520px;
+      margin: 0 auto;
+    }
+    .header {
+      background: #1e3a8a;
+      color: #fff;
+      padding: 18px 20px;
+      border-radius: 14px;
+      margin-bottom: 14px;
+      box-shadow: 0 4px 12px rgba(30, 58, 138, 0.18);
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .stats-bar {
+      display: flex;
+      gap: 12px;
+      margin-top: 12px;
+      font-size: 14px;
+    }
+    .stat-pill {
+      background: rgba(255, 255, 255, 0.16);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .card {
+      background: #fff;
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+    }
+    #reader {
+      width: 100%;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .action-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .manual-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .manual-row input {
+      flex: 1;
+      padding: 11px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 15px;
+    }
+    .btn {
+      background: #1e3a8a;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 18px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      display: block;
+      width: 100%;
+    }
+    .btn-secondary {
+      background: #0f766e;
+    }
+    .btn-inline {
+      width: auto;
+      white-space: nowrap;
+    }
+    .btn:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+    }
+    .result-box {
+      display: none;
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 14px;
+      border-left: 6px solid transparent;
+    }
+    .result-box.show { display: block; }
+    .result-box.success {
+      background: #ecfdf5;
+      border-left-color: #10b981;
+      color: #065f46;
+    }
+    .result-box.duplicate {
+      background: #fffbeb;
+      border-left-color: #f59e0b;
+      color: #92400e;
+    }
+    .result-box.error {
+      background: #fef2f2;
+      border-left-color: #ef4444;
+      color: #991b1b;
+    }
+    .result-title {
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0 0 8px;
+    }
+    .guest-grid {
+      margin-top: 10px;
+      background: rgba(255, 255, 255, 0.75);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 15px;
+      color: #0f172a;
+      line-height: 1.7;
+    }
+    .guest-grid strong { color: #1e3a8a; }
+    .status-hint {
+      font-size: 13px;
+      color: #64748b;
+      text-align: center;
+      margin-top: 10px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>「升中資訊日2026」進場掃描登記</h1>
+      <div class="stats-bar">
+        <div class="stat-pill">已進場：<span id="stat-checked">-</span> 家庭</div>
+        <div class="stat-pill">總報名：<span id="stat-total">-</span> 家庭</div>
+      </div>
+    </div>
+
+    <div id="resultBox" class="result-box">
+      <p id="resultTitle" class="result-title"></p>
+      <div id="guestDetails" class="guest-grid" style="display:none;"></div>
+    </div>
+
+    <div class="card">
+      <div id="reader"></div>
+
+      <div class="action-stack">
+        <!-- 方案 A：呼叫手機原生相機拍照解碼（100% 相容 Apps Script 手機環境） -->
+        <label class="btn" for="qrFileInput">📷 拍照掃描 QR Code（手機推薦）</label>
+        <input type="file" id="qrFileInput" accept="image/*" capture="environment" style="display:none;" onchange="scanFromFile(this)" />
+
+        <!-- 方案 B：由使用者點擊觸發即時鏡頭串流 -->
+        <button class="btn btn-secondary" id="startLiveBtn" onclick="startLiveCamera()">🎥 啟動即時連續掃描</button>
+      </div>
+
+      <div class="status-hint" id="scannerHint">提示：若已設定 WEB_APP_URL，亦可直接用手機內建相機掃描家長 QR Code 並點擊彈出網址完成登記。</div>
+
+      <div class="manual-row">
+        <input type="text" id="manualInput" placeholder="手動輸入入場編號（如 ID2026-0001）" />
+        <button class="btn btn-inline" id="manualBtn" onclick="submitManual()">登記</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const INITIAL_TICKET = "<?= initialTicket ?>";
+    let html5QrCode = null;
+    let isCameraRunning = false;
+    let isProcessing = false;
+    let lastScannedCode = '';
+    let lastScanTime = 0;
+
+    function updateStats(stats) {
+      if (!stats) return;
+      document.getElementById('stat-checked').textContent = stats.checkedIn;
+      document.getElementById('stat-total').textContent = stats.total;
+    }
+
+    function showResult(res) {
+      const box = document.getElementById('resultBox');
+      const title = document.getElementById('resultTitle');
+      const details = document.getElementById('guestDetails');
+
+      box.className = 'result-box show ' + (res.status || 'error');
+      const icon = res.status === 'success' ? '✅ ' : (res.status === 'duplicate' ? '⚠️ ' : '❌ ');
+      title.textContent = icon + res.message;
+
+      if (res.guest) {
+        const g = res.guest;
+        details.style.display = 'block';
+        details.innerHTML =
+          '<div><strong>入場編號：</strong>' + escapeHtml(g.ticketId) + '</div>' +
+          '<div><strong>家長 / 學生：</strong>' + escapeHtml(g.parentName) + ' / ' + escapeHtml(g.studentName) + '</div>' +
+          '<div><strong>就讀學校：</strong>' + escapeHtml(g.school) + '</div>' +
+          '<div><strong>場次與人數：</strong>' + escapeHtml(g.session) + '（<strong>' + g.headcount + ' 人</strong>）</div>' +
+          '<div><strong>親子手藝工作坊：</strong>' + escapeHtml(g.workshop) + '</div>';
+      } else {
+        details.style.display = 'none';
+      }
+
+      if (res.stats) updateStats(res.stats);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function handleCheckIn(code) {
+      if (!code || isProcessing) return;
+      isProcessing = true;
+      document.getElementById('manualBtn').disabled = true;
+      document.getElementById('scannerHint').textContent = '正在核對並登記進場...';
+
+      google.script.run
+        .withSuccessHandler(function(res) {
+          showResult(res);
+          isProcessing = false;
+          document.getElementById('manualBtn').disabled = false;
+          document.getElementById('manualInput').value = '';
+          document.getElementById('scannerHint').textContent = '可繼續掃描下一位入場 QR Code';
+        })
+        .withFailureHandler(function(err) {
+          showResult({ status: 'error', message: '系統連線錯誤：' + err.message });
+          isProcessing = false;
+          document.getElementById('manualBtn').disabled = false;
+          document.getElementById('scannerHint').textContent = '請重新掃描';
+        })
+        .processCheckIn(code);
+    }
+
+    function submitManual() {
+      const val = document.getElementById('manualInput').value.trim();
+      if (val) handleCheckIn(val);
+    }
+
+    document.getElementById('manualInput').addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') submitManual();
+    });
+
+    function onScanSuccess(decodedText) {
+      const now = Date.now();
+      if (decodedText === lastScannedCode && (now - lastScanTime) < 3000) return;
+      lastScannedCode = decodedText;
+      lastScanTime = now;
+      handleCheckIn(decodedText);
+    }
+
+    // 方案 A：呼叫手機原生相機拍照並解碼（繞過 Google Apps Script iframe 權限限制）
+    function scanFromFile(inputEl) {
+      if (!inputEl.files || inputEl.files.length === 0) return;
+      const file = inputEl.files[0];
+      document.getElementById('scannerHint').textContent = '正在解析 QR Code 圖片...';
+
+      const scanner = html5QrCode || new Html5Qrcode('reader');
+      html5QrCode = scanner;
+
+      const doScan = function() {
+        scanner.scanFile(file, false)
+          .then(function(decodedText) {
+            handleCheckIn(decodedText);
+          })
+          .catch(function() {
+            showResult({ status: 'error', message: '無法從照片辨識 QR Code，請對焦清楚後重拍。' });
+            document.getElementById('scannerHint').textContent = '請重新拍照掃描或手動輸入編號。';
+          })
+          .finally(function() {
+            inputEl.value = '';
+          });
+      };
+
+      if (isCameraRunning) {
+        scanner.stop().then(function() {
+          isCameraRunning = false;
+          doScan();
+        }).catch(doScan);
+      } else {
+        doScan();
+      }
+    }
+
+    // 方案 B：由使用者主動點擊啟動即時鏡頭串流
+    function startLiveCamera() {
+      const btn = document.getElementById('startLiveBtn');
+      const hint = document.getElementById('scannerHint');
+      if (!html5QrCode) html5QrCode = new Html5Qrcode('reader');
+
+      if (isCameraRunning) {
+        html5QrCode.stop().then(function() {
+          isCameraRunning = false;
+          btn.textContent = '🎥 啟動即時連續掃描';
+          hint.textContent = '已停止即時鏡頭。';
+        });
+        return;
+      }
+
+      btn.disabled = true;
+      hint.textContent = '正在請求相機權限...';
+
+      html5QrCode.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 240, height: 240 } },
+        onScanSuccess,
+        function() {}
+      ).then(function() {
+        isCameraRunning = true;
+        btn.disabled = false;
+        btn.textContent = '⏹️ 停止即時鏡頭';
+        hint.textContent = '請將鏡頭對準家長電郵內的入場 QR Code';
+      }).catch(function() {
+        btn.disabled = false;
+        hint.textContent = '目前瀏覽器環境受 Google Apps Script 安全框限制無法開啟即時串流，請改用上方「📷 拍照掃描 QR Code」按鈕，或直接以手機原生相機掃描電郵內的 QR Code。';
+      });
+    }
+
+    window.addEventListener('load', function() {
+      google.script.run.withSuccessHandler(updateStats).getInitialStats();
+      if (INITIAL_TICKET) {
+        handleCheckIn(INITIAL_TICKET);
+      }
+    });
+  </script>
+</body>
+</html>
